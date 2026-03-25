@@ -21,6 +21,7 @@ import {
   setSessionEnvironment,
   attachSession,
   runSessionCommand,
+  _resetTmuxVersion,
 } from "./tmux.ts";
 
 let mockExec;
@@ -218,33 +219,82 @@ describe("createDetachedSession", () => {
 
 describe("splitPane", () => {
   it("uses -v for vertical direction", () => {
-    mockExec.mock.mockImplementation(() => "%1\n");
+    mockExec.mock.mockImplementation((_cmd: string, args: string[]) => {
+      if (args[0] === "-V") return "tmux 3.4\n";
+      return "%1\n";
+    });
+    _resetTmuxVersion();
     splitPane("%0", "vertical", "/workspace", 30);
-    const args = mockExec.mock.calls[0].arguments[1];
-    assert.ok(args.includes("-v"));
-    assert.ok(!args.includes("-h"));
+    const splitCall = mockExec.mock.calls.find(
+      (c: { arguments: [string, string[]] }) => c.arguments[1][0] === "split-window"
+    );
+    assert.ok(splitCall);
+    assert.ok(splitCall.arguments[1].includes("-v"));
+    assert.ok(!splitCall.arguments[1].includes("-h"));
+    _resetTmuxVersion();
   });
 
   it("uses -h for horizontal direction", () => {
-    mockExec.mock.mockImplementation(() => "%2\n");
+    mockExec.mock.mockImplementation((_cmd: string, args: string[]) => {
+      if (args[0] === "-V") return "tmux 3.4\n";
+      return "%2\n";
+    });
+    _resetTmuxVersion();
     splitPane("%0", "horizontal", "/workspace", 50);
-    const args = mockExec.mock.calls[0].arguments[1];
-    assert.ok(args.includes("-h"));
-    assert.ok(!args.includes("-v"));
+    const splitCall = mockExec.mock.calls.find(
+      (c: { arguments: [string, string[]] }) => c.arguments[1][0] === "split-window"
+    );
+    assert.ok(splitCall);
+    assert.ok(splitCall.arguments[1].includes("-h"));
+    assert.ok(!splitCall.arguments[1].includes("-v"));
+    _resetTmuxVersion();
   });
 
-  it("passes percent correctly", () => {
-    mockExec.mock.mockImplementation(() => "%3\n");
+  it("uses -l N% on tmux >= 3.4", () => {
+    mockExec.mock.mockImplementation((_cmd: string, args: string[]) => {
+      if (args[0] === "-V") return "tmux 3.4\n";
+      return "%3\n";
+    });
+    _resetTmuxVersion();
     splitPane("%0", "vertical", "/workspace", 42);
-    const args = mockExec.mock.calls[0].arguments[1];
-    const pIdx = args.indexOf("-p");
-    assert.strictEqual(args[pIdx + 1], "42");
+    const splitCall = mockExec.mock.calls.find(
+      (c: { arguments: [string, string[]] }) => c.arguments[1][0] === "split-window"
+    );
+    assert.ok(splitCall, "split-window call not found");
+    const args = splitCall.arguments[1];
+    assert.ok(args.includes("-l"), "should use -l flag");
+    assert.ok(!args.includes("-p"), "should not use -p flag");
+    assert.strictEqual(args[args.indexOf("-l") + 1], "42%");
+    _resetTmuxVersion();
+  });
+
+  it("uses -p N on tmux < 3.4", () => {
+    mockExec.mock.mockImplementation((_cmd: string, args: string[]) => {
+      if (args[0] === "-V") return "tmux 3.3a\n";
+      return "%3\n";
+    });
+    _resetTmuxVersion();
+    splitPane("%0", "vertical", "/workspace", 42);
+    const splitCall = mockExec.mock.calls.find(
+      (c: { arguments: [string, string[]] }) => c.arguments[1][0] === "split-window"
+    );
+    assert.ok(splitCall, "split-window call not found");
+    const args = splitCall.arguments[1];
+    assert.ok(args.includes("-p"), "should use -p flag");
+    assert.ok(!args.includes("-l"), "should not use -l flag");
+    assert.strictEqual(args[args.indexOf("-p") + 1], "42");
+    _resetTmuxVersion();
   });
 
   it("returns trimmed pane ID", () => {
-    mockExec.mock.mockImplementation(() => "  %5\n");
+    mockExec.mock.mockImplementation((_cmd: string, args: string[]) => {
+      if (args[0] === "-V") return "tmux 3.4\n";
+      return "  %5\n";
+    });
+    _resetTmuxVersion();
     const id = splitPane("%0", "vertical", "/workspace", 30);
     assert.strictEqual(id, "%5");
+    _resetTmuxVersion();
   });
 });
 

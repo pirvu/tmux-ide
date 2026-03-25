@@ -4,6 +4,33 @@ import type { SessionState } from "../types.ts";
 
 const DEBUG = process.env.TMUX_IDE_DEBUG === "1";
 
+let _tmuxVersion: number[] | null = null;
+
+/** Parse tmux version into [major, minor]. Caches the result. */
+export function getTmuxVersion(): number[] {
+  if (_tmuxVersion) return _tmuxVersion;
+  try {
+    const raw = (_executor("tmux", ["-V"], { encoding: "utf-8" }) as string).trim();
+    // e.g. "tmux 3.4" or "tmux 3.3a"
+    const match = raw.match(/(\d+)\.(\d+)/);
+    _tmuxVersion = match ? [parseInt(match[1]!, 10), parseInt(match[2]!, 10)] : [0, 0];
+  } catch {
+    _tmuxVersion = [0, 0];
+  }
+  return _tmuxVersion;
+}
+
+/** Returns true if tmux >= 3.4 where -p was removed in favor of -l N%. */
+function usesDashL(): boolean {
+  const [major, minor] = getTmuxVersion();
+  return major! > 3 || (major === 3 && minor! >= 4);
+}
+
+/** @internal Reset cached version (for testing). */
+export function _resetTmuxVersion(): void {
+  _tmuxVersion = null;
+}
+
 const SESSION_NOT_FOUND_PATTERNS = ["can't find session", "can't find window", "unknown target"];
 
 const TMUX_UNAVAILABLE_PATTERNS = [
@@ -145,8 +172,9 @@ export function splitPane(
         direction === "vertical" ? "-v" : "-h",
         "-c",
         cwd,
-        "-p",
-        String(percent),
+        ...(usesDashL()
+          ? ["-l", String(percent) + "%"]
+          : ["-p", String(percent)]),
       ],
       { encoding: "utf-8" },
     ) as string
